@@ -82,7 +82,7 @@ local mpcColours = {
     [0xFF0000] = 5,   -- Fire
     [0xFF6D17] = 96,  -- Orange
     [0xFF4400] = 84,  -- Tangerine
-    [0xFF8800] = 96,  -- Apricot
+    [0xFF8800] = 8,   -- Apricot
     [0xECEC24] = 12,  -- Yellow
     [0xFFD500] = 109, -- Canary
     [0xE6FF00] = 13,  -- Lemon
@@ -92,7 +92,7 @@ local mpcColours = {
     [0x00FF33] = 88,  -- Clover
     [0x00FF80] = 77,  -- Sea
     [0x00FFC4] = 90,  -- Mint
-    [0x00F7FF] = 90,  -- Cyan
+    [0x00F7FF] = 36,  -- Cyan
     [0x00AAFF] = 37,  -- Sky
     [0x0066FF] = 41,  -- Azure
     [0xA2A9AD] = 2,   -- Grey
@@ -122,8 +122,7 @@ local function resetState()
     colourCache = {};
 end
 
--- Nearest saturated palette entry for a MPC colour. Pastel and very dark entries are skipped so
--- that the colours stay vivid.
+-- Nearest palette entry (RGB distance) for a colour that is not one of the 25 MPC colours.
 local function nearestPaletteIndex(argb)
     local rgb = argb & 0xFFFFFF;
     local cached = colourCache[rgb];
