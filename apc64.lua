@@ -47,7 +47,9 @@ local moveBig = 8;
 -- Sysex without F0 / F7. Header: manufacturer 47, device 00, product 53, then
 -- command, length (2 x 7 bit), payload.
 local colourWhiteFull = 3;             -- palette index: white
-local colourWhiteDim = 109;            -- palette index: 25% grey (empty slot)
+local colourWhiteDim = 2;              -- palette index: grey, shown on the half brightness channel
+local dimLedChannel = 0;               -- LED channel 1 = half brightness
+local lastReliableColour = 63;         -- palette entries above this index are not trustworthy
 
 -- Clip states (api-reference.md, "Clip state values")
 local stateNoSlot = 0;
@@ -105,7 +107,7 @@ local function nearestPaletteIndex(argb)
     local best = colourWhiteFull;
     local bestDistance = nil;
 
-    for index = 4, #paletteHex - 1 do
+    for index = 4, lastReliableColour do
         local hex = paletteHex[index + 1];
         local pr = (hex >> 16) & 0xFF;
         local pg = (hex >> 8) & 0xFF;
@@ -129,8 +131,8 @@ local function padNote(column, row)
     return firstPadNote + (padRows - 1 - row) * padColumns + column;
 end
 
-local function setPadLight(column, row, colourIndex)
-    apc64.midiOut.SendMIDINoteOn(ledChannel, padNote(column, row), colourIndex, dawPortIndex);
+local function setPadLight(column, row, colourIndex, channelForLed)
+    apc64.midiOut.SendMIDINoteOn(channelForLed or ledChannel, padNote(column, row), colourIndex, dawPortIndex);
 end
 
 local function updatePad(column, row)
@@ -145,7 +147,7 @@ local function updatePad(column, row)
     if state == stateNoSlot then
         setPadLight(column, row, 0);
     elseif state == stateEmpty then
-        setPadLight(column, row, colourWhiteDim);
+        setPadLight(column, row, colourWhiteDim, dimLedChannel);
     elseif whiteStates[state] then
         setPadLight(column, row, colourWhiteFull);
     else
