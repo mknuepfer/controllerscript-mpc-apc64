@@ -76,6 +76,37 @@ local paletteHex = {
     0xA00000, 0x350000, 0x1AD000, 0x074200, 0xB9B000, 0x3F3100, 0xB35F00, 0x4B1502,
 };
 
+-- The 25 MPC channel colours (0xRRGGBB) and the closest APC64 palette index for each. The palette
+-- has fewer distinct hues than MPC, so a few neighbours share a look. Other colours fall back to
+-- the nearest match in nearestPaletteIndex().
+local mpcColours = {
+    [0xFF0000] = 5,   -- Fire
+    [0xFF6D17] = 9,   -- Orange
+    [0xFF4400] = 60,  -- Tangerine
+    [0xFF8800] = 8,   -- Apricot
+    [0xECEC24] = 12,  -- Yellow
+    [0xFFD500] = 13,  -- Canary
+    [0xE6FF00] = 16,  -- Lemon
+    [0xA2FF00] = 17,  -- Charteuse
+    [0x55FF00] = 20,  -- Neon
+    [0x11FF00] = 21,  -- Lime
+    [0x00FF33] = 25,  -- Clover
+    [0x00FF80] = 29,  -- Sea
+    [0x00FFC4] = 32,  -- Mint
+    [0x00F7FF] = 36,  -- Cyan
+    [0x00AAFF] = 37,  -- Sky
+    [0x0066FF] = 41,  -- Azure
+    [0xA2A9AD] = 2,   -- Grey
+    [0x0022FF] = 45,  -- Midnight
+    [0x5200FF] = 49,  -- Indigo
+    [0x6F00FF] = 48,  -- Violet
+    [0xB200FF] = 52,  -- Grape
+    [0xFF00FF] = 53,  -- Fuchsia
+    [0xFF00BB] = 56,  -- Magenta
+    [0xFF0077] = 57,  -- Coral
+    [0x29B574] = 33,  -- Green
+};
+
 local sysexDawModeOn = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x01);
 local sysexDawModeOff = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x00);
 local sysexSessionMode = string.char(0x47, 0x00, 0x53, 0x19, 0x00, 0x01, 0x00);
@@ -99,6 +130,12 @@ local function nearestPaletteIndex(argb)
     local cached = colourCache[rgb];
     if cached ~= nil then
         return cached;
+    end
+
+    local exact = mpcColours[rgb];
+    if exact ~= nil then
+        colourCache[rgb] = exact;
+        return exact;
     end
 
     local r = (rgb >> 16) & 0xFF;
