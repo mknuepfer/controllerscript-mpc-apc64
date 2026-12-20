@@ -80,9 +80,9 @@ local paletteHex = {
 -- the nearest match in nearestPaletteIndex().
 local mpcColours = {
     [0xFF0000] = 5,   -- Fire
-    [0xFF6D17] = 108,  -- Orange
+    [0xFF6D17] = 96,   -- Orange
     [0xFF4400] = 84,  -- Tangerine
-    [0xFF8800] = 96,  -- Apricot
+    [0xFF8800] = 108,-- Apricot
     [0xECEC24] = 12,  -- Yellow
     [0xFFD500] = 109, -- Canary
     [0xE6FF00] = 13,  -- Lemon
