@@ -251,9 +251,28 @@ local function setDisplayLine(line, text)
     apc64.midiOut.SendMIDISysex(sysex, dawPortIndex);
 end
 
-local function updateDisplay()
+-- Name of the selected track, read from the window so that it always matches the lit track
+-- button. Returns nil while no track in the window is selected (e.g. during a selection change).
+local function selectedTrackName()
+    local aperture = apc64.clipMatrixAperture;
+    for column = 0, padColumns - 1 do
+        if aperture.trackProperties[column].Selected.value then
+            return tostring(aperture.trackProperties[column].Name.value);
+        end
+    end
+    return nil;
+end
+
+local function updateDisplay(fallbackToCurrentTrack)
+    local name = selectedTrackName();
+    if name == nil and fallbackToCurrentTrack then
+        name = tostring(mpc.tracks.currentTrack.Name.value);
+    end
+
     setDisplayLine(0, "MPC");
-    setDisplayLine(1, tostring(mpc.tracks.currentTrack.Name.value));
+    if name ~= nil then
+        setDisplayLine(1, name);
+    end
     setDisplayLine(2, string.format("%.1f BPM", mpc.project.BPM.value));
 end
 
@@ -309,7 +328,7 @@ local function refreshBindings()
 
     updateAllPads();
     updateTransportLights();
-    updateDisplay();
+    updateDisplay(true);
 end
 
 local function clearPadLights()
