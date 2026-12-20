@@ -80,9 +80,9 @@ local paletteHex = {
 -- the nearest match in nearestPaletteIndex().
 local mpcColours = {
     [0xFF0000] = 5,   -- Fire
-    [0xFF6D17] = 96,  -- Orange
+    [0xFF6D17] = 108,  -- Orange
     [0xFF4400] = 84,  -- Tangerine
-    [0xFF8800] = 8,   -- Apricot
+    [0xFF8800] = 96,  -- Apricot
     [0xECEC24] = 12,  -- Yellow
     [0xFFD500] = 109, -- Canary
     [0xE6FF00] = 13,  -- Lemon
@@ -103,7 +103,7 @@ local mpcColours = {
     [0xFF00FF] = 53,  -- Fuchsia
     [0xFF00BB] = 52,  -- Magenta
     [0xFF0077] = 56,  -- Coral
-    [0x29B574] = 32,  -- Green
+    [0x29B574] = 89,  -- Green
 };
 
 local sysexDawModeOn = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x01);
