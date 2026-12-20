@@ -18,6 +18,9 @@ local dawPortIndex = 0;                -- Port ordering must match ordering in .
 
 local channel = 0;                     -- buttons and pads send on MIDI channel 1 (zero-based 0)
 
+local ledChannel = 6;                  -- LED messages: channel 7 = full brightness
+local padChannels = { 0, 6 };          -- Ableton's script addresses the pads on channel 7; try both
+
 local firstPadNote = 0;                -- pads: notes 0-63, 0 = bottom left, 63 = top right
 local numPads = 64;
 local padColumns = 8;
@@ -43,6 +46,34 @@ local moveBig = 8;
 
 -- Sysex without F0 / F7. Header: manufacturer 47, device 00, product 53, then
 -- command, length (2 x 7 bit), payload.
+local colourWhiteFull = 3;             -- palette index: white
+local colourWhiteDim = 109;            -- palette index: 25% grey (empty slot)
+
+-- Clip states (api-reference.md, "Clip state values")
+local stateNoSlot = 0;
+local stateEmpty = 1;
+local whiteStates = { [3] = true, [4] = true, [5] = true, [7] = true, [10] = true };
+
+-- The APC64 LED palette: 128 RGB values, velocity = index.
+local paletteHex = {
+    0x000000, 0x1E1E1E, 0x7F7F7F, 0xFFFFFF, 0xFF4C4C, 0xFF0000, 0x590000, 0x190000,
+    0xFFBD6C, 0xFF5400, 0x591D00, 0x271B00, 0xFFFF4C, 0xFFFF00, 0x595900, 0x191900,
+    0x88FF4C, 0x54FF00, 0x1D5900, 0x142B00, 0x4CFF4C, 0x00FF00, 0x005900, 0x001900,
+    0x4CFF5E, 0x00FF19, 0x00590D, 0x001902, 0x4CFF88, 0x00FF55, 0x00591D, 0x001F12,
+    0x4CFFB7, 0x00FF99, 0x005935, 0x001912, 0x4CC3FF, 0x00A9FF, 0x004152, 0x001019,
+    0x4C88FF, 0x0055FF, 0x001D59, 0x000819, 0x4C4CFF, 0x0000FF, 0x000059, 0x000019,
+    0x874CFF, 0x5400FF, 0x190064, 0x0F0030, 0xFF4CFF, 0xFF00FF, 0x590059, 0x190019,
+    0xFF4C87, 0xFF0054, 0x59001D, 0x220013, 0xFF1500, 0x993500, 0x795100, 0x436400,
+    0x033900, 0x005735, 0x00547F, 0x0000FF, 0x00454F, 0x2500CC, 0x7F7F7F, 0x202020,
+    0xFF0000, 0xBDFF2D, 0xAFED06, 0x64FF09, 0x108B00, 0x00FF87, 0x00A9FF, 0x002AFF,
+    0x3F00FF, 0x7A00FF, 0xB21A7D, 0x402100, 0xFF4A00, 0x88E106, 0x72FF15, 0x00FF00,
+    0x3BFF26, 0x59FF71, 0x38FFCC, 0x5B8AFF, 0x3151C6, 0x877FE9, 0xD31DFF, 0xFF005D,
+    0xFF7F00, 0xB9B000, 0x90FF00, 0x835D07, 0x392B00, 0x144C10, 0x0D5038, 0x15152A,
+    0x16205A, 0x693C1C, 0xA8000A, 0xDE513D, 0xD86A1C, 0xFFE126, 0x9EE12F, 0x67B50F,
+    0x1E1E30, 0xDCFF6B, 0x80FFBD, 0x9A99FF, 0x8E66FF, 0x404040, 0x757575, 0xE0FFFF,
+    0xA00000, 0x350000, 0x1AD000, 0x074200, 0xB9B000, 0x3F3100, 0xB35F00, 0x4B1502,
+};
+
 local sysexDawModeOn = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x01);
 local sysexDawModeOff = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x00);
 local sysexSessionMode = string.char(0x47, 0x00, 0x53, 0x19, 0x00, 0x01, 0x00);
@@ -50,11 +81,124 @@ local sysexSessionMode = string.char(0x47, 0x00, 0x53, 0x19, 0x00, 0x01, 0x00);
 ------------------------------------- SHARED VARIABLES ----------------------------------------
 
 local shiftHeld = false;
+local colourCache = {};               -- 0xRRGGBB -> palette index
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
 
 local function resetState()
     shiftHeld = false;
+    colourCache = {};
+end
+
+-- Nearest saturated palette entry for a MPC colour. Pastel and very dark entries are skipped so
+-- that the colours stay vivid.
+local function nearestPaletteIndex(argb)
+    local rgb = argb & 0xFFFFFF;
+    local cached = colourCache[rgb];
+    if cached ~= nil then
+        return cached;
+    end
+
+    local r = (rgb >> 16) & 0xFF;
+    local g = (rgb >> 8) & 0xFF;
+    local b = rgb & 0xFF;
+    local best = colourWhiteFull;
+    local bestDistance = nil;
+
+    for index = 4, #paletteHex - 1 do
+        local hex = paletteHex[index + 1];
+        local pr = (hex >> 16) & 0xFF;
+        local pg = (hex >> 8) & 0xFF;
+        local pb = hex & 0xFF;
+        local lowest = math.min(pr, pg, pb);
+        local highest = math.max(pr, pg, pb);
+        if lowest <= 0x40 and highest >= 0x70 then
+            local distance = (r - pr) * (r - pr) + (g - pg) * (g - pg) + (b - pb) * (b - pb);
+            if bestDistance == nil or distance < bestDistance then
+                bestDistance = distance;
+                best = index;
+            end
+        end
+    end
+
+    colourCache[rgb] = best;
+    return best;
+end
+
+local function padNote(column, row)
+    return firstPadNote + (padRows - 1 - row) * padColumns + column;
+end
+
+local function setPadLight(column, row, colourIndex)
+    apc64.midiOut.SendMIDINoteOn(ledChannel, padNote(column, row), colourIndex, dawPortIndex);
+end
+
+local function updatePad(column, row)
+    local aperture = apc64.clipMatrixAperture;
+    local globalColumn = aperture.ToGlobalColumn(column);
+    if globalColumn >= mpc.tracks.normalTracks.Count.value then
+        setPadLight(column, row, 0);
+        return;
+    end
+
+    local state = aperture.clipProperties[column][row].State.value;
+    if state == stateNoSlot then
+        setPadLight(column, row, 0);
+    elseif state == stateEmpty then
+        setPadLight(column, row, colourWhiteDim);
+    elseif whiteStates[state] then
+        setPadLight(column, row, colourWhiteFull);
+    else
+        setPadLight(column, row, nearestPaletteIndex(aperture.trackProperties[column].Colour.value));
+    end
+end
+
+local function updateAllPads()
+    for column = 0, padColumns - 1 do
+        for row = 0, padRows - 1 do
+            updatePad(column, row);
+        end
+    end
+end
+
+local function clearBindings()
+    local aperture = apc64.clipMatrixAperture;
+    mpc.tracks.Count:stopListening(deviceName);
+    for column = 0, padColumns - 1 do
+        aperture.trackProperties[column].Colour:stopListening(deviceName);
+        for row = 0, padRows - 1 do
+            aperture.clipProperties[column][row].State:stopListening(deviceName);
+        end
+    end
+end
+
+local function refreshBindings()
+    local aperture = apc64.clipMatrixAperture;
+    clearBindings();
+
+    mpc.tracks.Count:listen(function(count) updateAllPads() end, deviceName);
+    for column = 0, padColumns - 1 do
+        aperture.trackProperties[column].Colour:listen(function(colour)
+            for row = 0, padRows - 1 do
+                updatePad(column, row);
+            end
+        end, deviceName);
+        for row = 0, padRows - 1 do
+            aperture.clipProperties[column][row].State:listen(function(state)
+                updatePad(column, row);
+            end, deviceName);
+        end
+    end
+
+    updateAllPads();
+end
+
+local function clearPadLights()
+    for column = 0, padColumns - 1 do
+        for row = 0, padRows - 1 do
+            setPadLight(column, row, 0);
+        end
+    end
 end
 
 local function moveWindow(note)
@@ -94,29 +238,31 @@ local function isCursorNote(note)
     return note == upNote or note == downNote or note == leftNote or note == rightNote;
 end
 
-local function addNote(note)
-    apc64.mappings.script.AddNoteToScript(channel, note);
+local function addNote(noteChannel, note)
+    apc64.mappings.script.AddNoteToScript(noteChannel, note);
 end
 
-local function removeNote(note)
-    apc64.mappings.script.RemoveNoteToScript(channel, note);
+local function removeNote(noteChannel, note)
+    apc64.mappings.script.RemoveNoteToScript(noteChannel, note);
 end
 
 local function forEachMappedNote(action)
-    for pad = 0, numPads - 1 do
-        action(firstPadNote + pad);
+    for _, padChannel in ipairs(padChannels) do
+        for pad = 0, numPads - 1 do
+            action(padChannel, firstPadNote + pad);
+        end
     end
     for scene = 0, numScenes - 1 do
-        action(firstSceneNote + scene);
+        action(channel, firstSceneNote + scene);
     end
-    action(playNote);
-    action(recordNote);
-    action(stopNote);
-    action(upNote);
-    action(downNote);
-    action(leftNote);
-    action(rightNote);
-    action(shiftNote);
+    action(channel, playNote);
+    action(channel, recordNote);
+    action(channel, stopNote);
+    action(channel, upNote);
+    action(channel, downNote);
+    action(channel, leftNote);
+    action(channel, rightNote);
+    action(channel, shiftNote);
 end
 
 --------------------------- REQUIRED FUNCTIONS -------------------------
@@ -169,9 +315,13 @@ function apc64.OnLoad()
     apc64.clipMatrixAperture.Show();
 
     forEachMappedNote(addNote);
+
+    refreshBindings();
 end
 
 function apc64.OnUnload()
+    clearBindings();
+    clearPadLights();
     forEachMappedNote(removeNote);
 
     apc64.clipMatrixAperture.Hide();
