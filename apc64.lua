@@ -36,6 +36,8 @@ local downNote = 95;
 local leftNote = 96;
 local rightNote = 97;
 
+local blinkLedChannel = 14;           -- LED channel 15 = blinking
+
 local firstTrackSelectNote = 100;     -- track select 1-8: notes 100-107
 local firstSceneNote = 112;            -- scene launch 1-8: notes 112-119
 local numScenes = 8;
@@ -207,6 +209,31 @@ local function updateTrackButton(column)
     end
 end
 
+-- Single-colour buttons: on = velocity 1 on the brightness channel, off = velocity 0.
+local function setButtonLight(note, ledChannelToUse)
+    if ledChannelToUse == nil then
+        apc64.midiOut.SendMIDINoteOn(0, note, 0, dawPortIndex);
+    else
+        apc64.midiOut.SendMIDINoteOn(ledChannelToUse, note, 1, dawPortIndex);
+    end
+end
+
+local function updateTransportLights()
+    local playing = mpc.sequencer.Playing.value;
+    local recordState = mpc.sequencer.RecordState.value;
+
+    setButtonLight(playNote, playing and ledChannel or nil);
+    setButtonLight(stopNote, (not playing) and ledChannel or nil);
+
+    if recordState == 2 then
+        setButtonLight(recordNote, ledChannel);
+    elseif recordState == 1 then
+        setButtonLight(recordNote, blinkLedChannel);   -- record primed / pending
+    else
+        setButtonLight(recordNote, nil);
+    end
+end
+
 local function updateAllPads()
     for column = 0, padColumns - 1 do
         for row = 0, padRows - 1 do
@@ -219,6 +246,8 @@ end
 local function clearBindings()
     local aperture = apc64.clipMatrixAperture;
     mpc.tracks.Count:stopListening(deviceName);
+    mpc.sequencer.Playing:stopListening(deviceName);
+    mpc.sequencer.RecordState:stopListening(deviceName);
     for column = 0, padColumns - 1 do
         aperture.trackProperties[column].Colour:stopListening(deviceName);
         aperture.trackProperties[column].Selected:stopListening(deviceName);
@@ -233,6 +262,8 @@ local function refreshBindings()
     clearBindings();
 
     mpc.tracks.Count:listen(function(count) updateAllPads() end, deviceName);
+    mpc.sequencer.Playing:listen(function(playing) updateTransportLights() end, deviceName);
+    mpc.sequencer.RecordState:listen(function(state) updateTransportLights() end, deviceName);
     for column = 0, padColumns - 1 do
         aperture.trackProperties[column].Selected:listen(function(selected)
             updateTrackButton(column);
@@ -251,9 +282,13 @@ local function refreshBindings()
     end
 
     updateAllPads();
+    updateTransportLights();
 end
 
 local function clearPadLights()
+    setButtonLight(playNote, nil);
+    setButtonLight(stopNote, nil);
+    setButtonLight(recordNote, nil);
     for column = 0, padColumns - 1 do
         for row = 0, padRows - 1 do
             setPadLight(column, row, 0);
