@@ -109,6 +109,8 @@ local mpcColours = {
     [0x29B574] = 89,  -- Green
 };
 
+local displayWidth = 8;                -- characters per display line (as in Ableton's script)
+
 local sysexDawModeOn = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x01);
 local sysexDawModeOff = string.char(0x47, 0x00, 0x53, 0x1C, 0x00, 0x01, 0x00);
 local sysexSessionMode = string.char(0x47, 0x00, 0x53, 0x19, 0x00, 0x01, 0x00);
@@ -234,6 +236,27 @@ local function updateTransportLights()
     end
 end
 
+-- Display line 0-2: sysex 47 00 53 10 <len> <line> <ascii...> 00
+local function setDisplayLine(line, text)
+    local ascii = {};
+    for i = 1, math.min(#text, displayWidth) do
+        local byte = string.byte(text, i);
+        if byte < 0x20 or byte > 0x7E then
+            byte = 0x20;
+        end
+        ascii[#ascii + 1] = string.char(byte);
+    end
+    local payload = string.char(line) .. table.concat(ascii) .. string.char(0);
+    local sysex = string.char(0x47, 0x00, 0x53, 0x10, (#payload >> 7) & 0x7F, #payload & 0x7F) .. payload;
+    apc64.midiOut.SendMIDISysex(sysex, dawPortIndex);
+end
+
+local function updateDisplay()
+    setDisplayLine(0, "MPC");
+    setDisplayLine(1, tostring(mpc.tracks.currentTrack.Name.value));
+    setDisplayLine(2, string.format("%.1f BPM", mpc.project.BPM.value));
+end
+
 local function updateAllPads()
     for column = 0, padColumns - 1 do
         for row = 0, padRows - 1 do
@@ -247,6 +270,7 @@ local function clearBindings()
     local aperture = apc64.clipMatrixAperture;
     mpc.tracks.Count:stopListening(deviceName);
     mpc.sequencer.Playing:stopListening(deviceName);
+    mpc.project.BPM:stopListening(deviceName);
     mpc.sequencer.RecordState:stopListening(deviceName);
     for column = 0, padColumns - 1 do
         aperture.trackProperties[column].Colour:stopListening(deviceName);
@@ -262,11 +286,13 @@ local function refreshBindings()
     clearBindings();
 
     mpc.tracks.Count:listen(function(count) updateAllPads() end, deviceName);
+    mpc.project.BPM:listen(function(bpm) updateDisplay() end, deviceName);
     mpc.sequencer.Playing:listen(function(playing) updateTransportLights() end, deviceName);
     mpc.sequencer.RecordState:listen(function(state) updateTransportLights() end, deviceName);
     for column = 0, padColumns - 1 do
         aperture.trackProperties[column].Selected:listen(function(selected)
             updateTrackButton(column);
+            updateDisplay();
         end, deviceName);
         aperture.trackProperties[column].Colour:listen(function(colour)
             updateTrackButton(column);
@@ -283,6 +309,7 @@ local function refreshBindings()
 
     updateAllPads();
     updateTransportLights();
+    updateDisplay();
 end
 
 local function clearPadLights()
