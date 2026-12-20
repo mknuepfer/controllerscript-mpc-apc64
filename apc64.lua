@@ -36,6 +36,7 @@ local downNote = 95;
 local leftNote = 96;
 local rightNote = 97;
 
+local firstTrackSelectNote = 100;     -- track select 1-8: notes 100-107
 local firstSceneNote = 112;            -- scene launch 1-8: notes 112-119
 local numScenes = 8;
 
@@ -190,11 +191,28 @@ local function updatePad(column, row)
     end
 end
 
+local function updateTrackButton(column)
+    local aperture = apc64.clipMatrixAperture;
+    local note = firstTrackSelectNote + column;
+    if aperture.ToGlobalColumn(column) >= mpc.tracks.normalTracks.Count.value then
+        apc64.midiOut.SendMIDINoteOn(ledChannel, note, 0, dawPortIndex);
+        return;
+    end
+
+    local colourIndex = nearestPaletteIndex(aperture.trackProperties[column].Colour.value);
+    if aperture.trackProperties[column].Selected.value then
+        apc64.midiOut.SendMIDINoteOn(ledChannel, note, colourIndex, dawPortIndex);
+    else
+        apc64.midiOut.SendMIDINoteOn(dimLedChannel, note, colourIndex, dawPortIndex);
+    end
+end
+
 local function updateAllPads()
     for column = 0, padColumns - 1 do
         for row = 0, padRows - 1 do
             updatePad(column, row);
         end
+        updateTrackButton(column);
     end
 end
 
@@ -203,6 +221,7 @@ local function clearBindings()
     mpc.tracks.Count:stopListening(deviceName);
     for column = 0, padColumns - 1 do
         aperture.trackProperties[column].Colour:stopListening(deviceName);
+        aperture.trackProperties[column].Selected:stopListening(deviceName);
         for row = 0, padRows - 1 do
             aperture.clipProperties[column][row].State:stopListening(deviceName);
         end
@@ -215,7 +234,11 @@ local function refreshBindings()
 
     mpc.tracks.Count:listen(function(count) updateAllPads() end, deviceName);
     for column = 0, padColumns - 1 do
+        aperture.trackProperties[column].Selected:listen(function(selected)
+            updateTrackButton(column);
+        end, deviceName);
         aperture.trackProperties[column].Colour:listen(function(colour)
+            updateTrackButton(column);
             for row = 0, padRows - 1 do
                 updatePad(column, row);
             end
@@ -235,6 +258,7 @@ local function clearPadLights()
         for row = 0, padRows - 1 do
             setPadLight(column, row, 0);
         end
+        apc64.midiOut.SendMIDINoteOn(ledChannel, firstTrackSelectNote + column, 0, dawPortIndex);
     end
 end
 
@@ -289,6 +313,9 @@ local function forEachMappedNote(action)
             action(padChannel, firstPadNote + pad);
         end
     end
+    for track = 0, padColumns - 1 do
+        action(channel, firstTrackSelectNote + track);
+    end
     for scene = 0, numScenes - 1 do
         action(channel, firstSceneNote + scene);
     end
@@ -308,6 +335,8 @@ end
 function apc64.HandleMIDINoteOn(ch, note, velocity)
     if note >= firstPadNote and note < firstPadNote + numPads then
         handlePad(note - firstPadNote);
+    elseif note >= firstTrackSelectNote and note < firstTrackSelectNote + padColumns then
+        apc64.clipMatrixAperture.SelectTrack(note - firstTrackSelectNote);
     elseif note >= firstSceneNote and note < firstSceneNote + numScenes then
         apc64.clipMatrixAperture.TriggerRow(note - firstSceneNote);
     elseif note == shiftNote then
