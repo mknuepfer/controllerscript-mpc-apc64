@@ -118,12 +118,14 @@ local sysexSessionMode = string.char(0x47, 0x00, 0x53, 0x19, 0x00, 0x01, 0x00);
 ------------------------------------- SHARED VARIABLES ----------------------------------------
 
 local shiftHeld = false;
+local sessionMode = true;             -- false while the APC64 shows another pad mode (note, step...)
 local colourCache = {};               -- 0xRRGGBB -> palette index
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
 
 local function resetState()
     shiftHeld = false;
+    sessionMode = true;
     colourCache = {};
 end
 
@@ -376,6 +378,13 @@ local function handlePad(index)
     apc64.clipMatrixAperture.TriggerClip(column, row);
 end
 
+-- Redraw everything: the APC64 clears its LEDs when its pad mode changes.
+local function refreshAllLights()
+    updateAllPads();
+    updateTransportLights();
+    updateDisplay(true);
+end
+
 local function isCursorNote(note)
     return note == upNote or note == downNote or note == leftNote or note == rightNote;
 end
@@ -415,7 +424,9 @@ end
 
 function apc64.HandleMIDINoteOn(ch, note, velocity)
     if note >= firstPadNote and note < firstPadNote + numPads then
-        handlePad(note - firstPadNote);
+        if sessionMode then
+            handlePad(note - firstPadNote);
+        end
     elseif note >= firstTrackSelectNote and note < firstTrackSelectNote + padColumns then
         apc64.clipMatrixAperture.SelectTrack(note - firstTrackSelectNote);
     elseif note >= firstSceneNote and note < firstSceneNote + numScenes then
@@ -443,6 +454,14 @@ function apc64.HandleMIDICC(ch, cc, value)
 end
 
 function apc64.HandleMIDISysex(sysexChars)
+    -- Pad mode report: 47 00 53 19 <len> <len> <mode>; mode 0 = session, 1 = overview.
+    if #sysexChars >= 5 and string.byte(sysexChars, 1) == 0x47 and string.byte(sysexChars, 4) == 0x19 then
+        local mode = string.byte(sysexChars, #sysexChars);
+        sessionMode = (mode == 0 or mode == 1);
+        if sessionMode then
+            refreshAllLights();
+        end
+    end
 end
 
 function apc64.HandleTimer()
@@ -462,6 +481,7 @@ function apc64.OnLoad()
     apc64.clipMatrixAperture.Show();
 
     forEachMappedNote(addNote);
+    apc64.mappings.script.SetHandleSysex(true);
 
     refreshBindings();
 end
@@ -470,6 +490,7 @@ function apc64.OnUnload()
     clearBindings();
     clearPadLights();
     forEachMappedNote(removeNote);
+    apc64.mappings.script.SetHandleSysex(false);
 
     apc64.clipMatrixAperture.Hide();
 
