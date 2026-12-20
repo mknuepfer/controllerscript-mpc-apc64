@@ -1,3 +1,3 @@
 # controllerscript-mpc-apc64
 
-Controller-Script für den Akai APC64 auf der MPC (MPC SDK).
+Controller script for the Akai APC64 on the MPC (MPC SDK).
